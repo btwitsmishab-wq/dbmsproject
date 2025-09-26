@@ -1,0 +1,12 @@
+{
+  "dependencies": {
+    "dotenv": "^17.2.2"
+
+  },
+   "scripts": {
+  "dev": "node src/server.js",
+  "start": "node src/server.js",
+  "lint": "echo 'No linter configured'"
+}
+  
+}

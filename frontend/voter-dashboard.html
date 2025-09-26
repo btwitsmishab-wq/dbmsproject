@@ -1,0 +1,322 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Voter Dashboard - Voting System</title>
+  <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet" />
+  <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.0/font/bootstrap-icons.css" rel="stylesheet" />
+</head>
+<body class="bg-light">
+  <nav class="navbar navbar-expand-lg navbar-dark bg-dark">
+    <div class="container-fluid">
+      <a class="navbar-brand" href="index.html">
+        <i class="bi bi-person-check"></i> Voter Dashboard
+      </a>
+      <div class="navbar-nav ms-auto">
+        <span class="navbar-text me-3" id="voter-name">Loading...</span>
+        <button id="btn-logout" class="btn btn-outline-light btn-sm">Logout</button>
+      </div>
+    </div>
+  </nav>
+
+  <div class="container py-4">
+    <div class="row">
+      <div class="col-md-8">
+        <!-- Active Elections -->
+        <div class="card mb-4">
+          <div class="card-header">
+            <h5><i class="bi bi-calendar-event"></i> Active Elections</h5>
+          </div>
+          <div class="card-body">
+            <div id="active-elections"></div>
+          </div>
+        </div>
+
+        <!-- My Votes -->
+        <div class="card mb-4">
+          <div class="card-header">
+            <h5><i class="bi bi-check-circle"></i> My Votes</h5>
+          </div>
+          <div class="card-body">
+            <div id="my-votes"></div>
+          </div>
+        </div>
+      </div>
+
+      <div class="col-md-4">
+        <!-- Profile Info -->
+        <div class="card mb-4">
+          <div class="card-header">
+            <h5><i class="bi bi-person"></i> Profile</h5>
+          </div>
+          <div class="card-body">
+            <div id="profile-info"></div>
+          </div>
+        </div>
+
+        <!-- Quick Stats -->
+        <div class="card">
+          <div class="card-header">
+            <h5><i class="bi bi-graph-up"></i> Voting Statistics</h5>
+          </div>
+          <div class="card-body">
+            <div id="voting-stats"></div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Vote Modal -->
+  <div class="modal fade" id="voteModal" tabindex="-1">
+    <div class="modal-dialog">
+      <div class="modal-content">
+        <div class="modal-header">
+          <h5 class="modal-title" id="voteModalTitle">Cast Your Vote</h5>
+          <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+        </div>
+        <div class="modal-body">
+          <div id="candidates-list"></div>
+        </div>
+        <div class="modal-footer">
+          <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Cancel</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    const API_BASE = 'http://localhost:4000/api';
+    let token = localStorage.getItem('token');
+    let me = null;
+    let currentElection = null;
+
+    // Check authentication
+    if (!token) {
+      console.log('No token found, redirecting to login');
+      window.location.href = 'index.html';
+    } else {
+      console.log('Token found, proceeding to voter dashboard');
+    }
+
+    // API helper
+    async function api(path, opts = {}) {
+      try {
+        const res = await fetch(API_BASE + path, {
+          ...opts,
+          headers: {
+            'Content-Type': 'application/json',
+            ...(opts.headers || {}),
+            ...(token ? { Authorization: 'Bearer ' + token } : {})
+          }
+        });
+        if (!res.ok) {
+          const errorData = await res.json().catch(() => ({ message: 'Request failed' }));
+          throw new Error(errorData.message || `HTTP ${res.status}`);
+        }
+        return await res.json();
+      } catch (err) {
+        console.error('API Error:', err);
+        throw err;
+      }
+    }
+
+    // Load user info
+    async function loadUserInfo() {
+      try {
+        me = await api('/auth/me');
+        document.getElementById('voter-name').textContent = me.name;
+        document.getElementById('profile-info').innerHTML = `
+          <p><strong>Name:</strong> ${me.name}</p>
+          <p><strong>Email:</strong> ${me.email}</p>
+          <p><strong>Role:</strong> <span class="badge bg-primary">${me.role}</span></p>
+          <p><strong>Member since:</strong> ${new Date(me.created_at).toLocaleDateString()}</p>
+        `;
+      } catch (err) {
+        console.error('Failed to load user info:', err);
+        window.location.href = 'index.html';
+      }
+    }
+
+    // Load active elections
+    async function loadActiveElections() {
+      try {
+        const elections = await api('/elections');
+        const now = new Date();
+        const activeElections = elections.filter(e => {
+          const start = new Date(e.starts_at);
+          const end = new Date(e.ends_at);
+          return now >= start && now <= end;
+        });
+
+        const container = document.getElementById('active-elections');
+        
+        if (activeElections.length === 0) {
+          container.innerHTML = '<div class="alert alert-info">No active elections at the moment.</div>';
+          return;
+        }
+
+        container.innerHTML = activeElections.map(election => `
+          <div class="card mb-3">
+            <div class="card-body">
+              <div class="row">
+                <div class="col-md-8">
+                  <h6 class="card-title">${election.title}</h6>
+                  <p class="card-text text-muted">${election.description || 'No description'}</p>
+                  <small class="text-muted">
+                    <i class="bi bi-clock"></i> 
+                    Ends: ${new Date(election.ends_at).toLocaleString()}
+                  </small>
+                </div>
+                <div class="col-md-4 text-end">
+                  <button class="btn btn-primary" onclick="openVoteModal(${election.id})">
+                    <i class="bi bi-ballot"></i> Vote Now
+                  </button>
+                </div>
+              </div>
+            </div>
+          </div>
+        `).join('');
+      } catch (err) {
+        console.error('Failed to load active elections:', err);
+        document.getElementById('active-elections').innerHTML = '<div class="alert alert-danger">Failed to load elections</div>';
+      }
+    }
+
+    // Load my votes
+    async function loadMyVotes() {
+      try {
+        // This would need a new API endpoint to get user's votes
+        document.getElementById('my-votes').innerHTML = '<div class="alert alert-info">Vote history feature coming soon!</div>';
+      } catch (err) {
+        console.error('Failed to load my votes:', err);
+        document.getElementById('my-votes').innerHTML = '<div class="alert alert-danger">Failed to load vote history</div>';
+      }
+    }
+
+    // Load voting statistics
+    async function loadVotingStats() {
+      try {
+        const elections = await api('/elections');
+        const now = new Date();
+        const totalElections = elections.length;
+        const activeElections = elections.filter(e => {
+          const start = new Date(e.starts_at);
+          const end = new Date(e.ends_at);
+          return now >= start && now <= end;
+        }).length;
+        const upcomingElections = elections.filter(e => {
+          const start = new Date(e.starts_at);
+          return now < start;
+        }).length;
+
+        document.getElementById('voting-stats').innerHTML = `
+          <div class="row text-center">
+            <div class="col-4">
+              <h4 class="text-primary">${totalElections}</h4>
+              <small>Total Elections</small>
+            </div>
+            <div class="col-4">
+              <h4 class="text-success">${activeElections}</h4>
+              <small>Active Now</small>
+            </div>
+            <div class="col-4">
+              <h4 class="text-warning">${upcomingElections}</h4>
+              <small>Upcoming</small>
+            </div>
+          </div>
+        `;
+      } catch (err) {
+        console.error('Failed to load voting stats:', err);
+        document.getElementById('voting-stats').innerHTML = '<div class="alert alert-danger">Failed to load statistics</div>';
+      }
+    }
+
+    // Open vote modal
+    async function openVoteModal(electionId) {
+      try {
+        const election = await api(`/elections/${electionId}`);
+        currentElection = election;
+        
+        document.getElementById('voteModalTitle').textContent = `Vote: ${election.title}`;
+        
+        const candidatesContainer = document.getElementById('candidates-list');
+        if (!election.candidates || election.candidates.length === 0) {
+          candidatesContainer.innerHTML = '<div class="alert alert-warning">No candidates available for this election.</div>';
+        } else {
+          candidatesContainer.innerHTML = election.candidates.map(candidate => `
+            <div class="card mb-2">
+              <div class="card-body">
+                <div class="form-check">
+                  <input class="form-check-input" type="radio" name="candidate" value="${candidate.id}" id="candidate-${candidate.id}">
+                  <label class="form-check-label" for="candidate-${candidate.id}">
+                    <strong>${candidate.name}</strong>
+                    ${candidate.party ? `<br><small class="text-muted">${candidate.party}</small>` : ''}
+                  </label>
+                </div>
+              </div>
+            </div>
+          `).join('');
+        }
+        
+        new bootstrap.Modal(document.getElementById('voteModal')).show();
+      } catch (err) {
+        alert('Failed to load election details: ' + err.message);
+      }
+    }
+
+    // Cast vote
+    async function castVote() {
+      const selectedCandidate = document.querySelector('input[name="candidate"]:checked');
+      if (!selectedCandidate) {
+        alert('Please select a candidate');
+        return;
+      }
+
+      if (!confirm('Are you sure you want to cast your vote? This action cannot be undone.')) {
+        return;
+      }
+
+      try {
+        await api('/votes', {
+          method: 'POST',
+          body: JSON.stringify({
+            election_id: currentElection.id,
+            candidate_id: parseInt(selectedCandidate.value)
+          })
+        });
+        
+        alert('Vote cast successfully!');
+        bootstrap.Modal.getInstance(document.getElementById('voteModal')).hide();
+        loadActiveElections();
+      } catch (err) {
+        alert('Failed to cast vote: ' + err.message);
+      }
+    }
+
+    // Add vote button to modal
+    document.addEventListener('DOMContentLoaded', () => {
+      const modalFooter = document.querySelector('#voteModal .modal-footer');
+      const voteButton = document.createElement('button');
+      voteButton.className = 'btn btn-primary';
+      voteButton.innerHTML = '<i class="bi bi-check-circle"></i> Cast Vote';
+      voteButton.onclick = castVote;
+      modalFooter.appendChild(voteButton);
+    });
+
+    // Logout
+    document.getElementById('btn-logout').addEventListener('click', () => {
+      localStorage.removeItem('token');
+      window.location.href = 'index.html';
+    });
+
+    // Initialize
+    loadUserInfo();
+    loadActiveElections();
+    loadMyVotes();
+    loadVotingStats();
+  </script>
+  <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"></script>
+</body>
+</html>

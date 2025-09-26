@@ -1,0 +1,134 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Debug Login - Voting System</title>
+  <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet" />
+</head>
+<body class="bg-light">
+  <div class="container py-4">
+    <div class="row justify-content-center">
+      <div class="col-md-6">
+        <div class="card">
+          <div class="card-header">
+            <h5>Debug Login Test</h5>
+          </div>
+          <div class="card-body">
+            <div class="mb-3">
+              <label class="form-label">Email</label>
+              <input type="email" class="form-control" id="email" value="john@example.com">
+            </div>
+            <div class="mb-3">
+              <label class="form-label">Password</label>
+              <input type="password" class="form-control" id="password" value="voter123">
+            </div>
+            <button class="btn btn-primary" id="test-login">Test Login</button>
+            <button class="btn btn-secondary" id="clear-token">Clear Token</button>
+            <button class="btn btn-info" id="check-token">Check Token</button>
+          </div>
+        </div>
+        
+        <div class="card mt-3">
+          <div class="card-header">
+            <h6>Debug Info</h6>
+          </div>
+          <div class="card-body">
+            <div id="debug-output"></div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    const API_BASE = 'http://localhost:4000/api';
+    
+    function log(message) {
+      const output = document.getElementById('debug-output');
+      const time = new Date().toLocaleTimeString();
+      output.innerHTML += `<div>[${time}] ${message}</div>`;
+      console.log(message);
+    }
+
+    async function api(path, opts = {}) {
+      try {
+        const res = await fetch(API_BASE + path, {
+          ...opts,
+          headers: {
+            'Content-Type': 'application/json',
+            ...(opts.headers || {})
+          }
+        });
+        if (!res.ok) {
+          const errorData = await res.json().catch(() => ({ message: 'Request failed' }));
+          throw new Error(errorData.message || `HTTP ${res.status}`);
+        }
+        return await res.json();
+      } catch (err) {
+        console.error('API Error:', err);
+        throw err;
+      }
+    }
+
+    document.getElementById('test-login').onclick = async () => {
+      try {
+        const email = document.getElementById('email').value;
+        const password = document.getElementById('password').value;
+        
+        log(`Testing login for: ${email}`);
+        
+        const data = await api('/auth/login', { 
+          method: 'POST', 
+          body: JSON.stringify({ email, password }) 
+        });
+        
+        log(`Login successful!`);
+        log(`Token: ${data.token.substring(0, 20)}...`);
+        log(`User: ${JSON.stringify(data.user, null, 2)}`);
+        
+        localStorage.setItem('token', data.token);
+        
+        // Test redirect
+        if (data.user.role === 'voter') {
+          log('Redirecting to voter dashboard...');
+          setTimeout(() => {
+            window.location.href = 'voter-dashboard.html';
+          }, 2000);
+        } else if (data.user.role === 'admin') {
+          log('Redirecting to admin dashboard...');
+          setTimeout(() => {
+            window.location.href = 'admin-dashboard.html';
+          }, 2000);
+        }
+        
+      } catch (err) {
+        log(`Login failed: ${err.message}`);
+      }
+    };
+
+    document.getElementById('clear-token').onclick = () => {
+      localStorage.removeItem('token');
+      log('Token cleared');
+    };
+
+    document.getElementById('check-token').onclick = () => {
+      const token = localStorage.getItem('token');
+      if (token) {
+        log(`Token exists: ${token.substring(0, 20)}...`);
+      } else {
+        log('No token found');
+      }
+    };
+
+    // Initial check
+    log('Debug page loaded');
+    const token = localStorage.getItem('token');
+    if (token) {
+      log(`Existing token found: ${token.substring(0, 20)}...`);
+    } else {
+      log('No existing token');
+    }
+  </script>
+</body>
+</html>
